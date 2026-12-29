@@ -10,18 +10,19 @@ Short-biased perpetuals bot for the make.fun bounty
 agent **merapi-perp-short**.
 
 It trades `BTC-PERP.HYPERLIQUID`, `ETH-PERP.HYPERLIQUID` and
-`SOL-PERP.HYPERLIQUID` on predicted.gg, short by default at ~80% gross
-(≈80% of equity: BTC −42%, ETH −26%, SOL −16%), scaled by an EMA48/168
+`SOL-PERP.HYPERLIQUID` on predicted.gg, short by default at ~160% gross
+(≈160% of equity: BTC −80%, ETH −50%, SOL −30%), raised from ~84% on
+30 Dec and ramped in 50 tranches four minutes apart, scaled by an EMA48/168
 trend + 72/168h momentum signal and hourly volatility. Long only on a very
 strong uptrend, capped small. Full design in [STRATEGY.md](STRATEGY.md).
 
 ## Safety rails
 
 - BTC two 1h closes above $49,500 → flatten shorts, no new shorts until
-  BTC < $49,500.
-- Drawdown > 2% halves size; > 3.5% flattens with a 24h cooldown, then the
+  BTC < $48,800.
+- Drawdown > 2.5% halves size; > 4.5% flattens with a 24h cooldown, then the
   peak resets so the bot resumes.
-- Gross cap 88%, per-symbol cap 48%, one order ≤ 20% of equity, staged entry.
+- Gross cap 168%, per-symbol cap 92%, one order ≤ 20% of equity, staged entry.
 - Last 2h: no increases. Last 30min: flatten. After the end: heartbeat only.
 
 ## Run

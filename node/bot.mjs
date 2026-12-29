@@ -14,12 +14,25 @@ const ONCE = process.env.ONCE === '1';
 const RACE_END = Date.parse(process.env.RACE_END || '2027-01-02T23:48:00Z');
 
 const SYMBOLS = [
-  { sym: 'BTC-PERP.HYPERLIQUID', hl: 'BTC', base: -0.42, inc: 0.00001 },
-  { sym: 'ETH-PERP.HYPERLIQUID', hl: 'ETH', base: -0.26, inc: 0.0001 },
-  { sym: 'SOL-PERP.HYPERLIQUID', hl: 'SOL', base: -0.16, inc: 0.01 },
+  { sym: 'BTC-PERP.HYPERLIQUID', hl: 'BTC', base: -0.80, inc: 0.00001 },
+  { sym: 'ETH-PERP.HYPERLIQUID', hl: 'ETH', base: -0.50, inc: 0.0001 },
+  { sym: 'SOL-PERP.HYPERLIQUID', hl: 'SOL', base: -0.30, inc: 0.01 },
 ];
-const GROSS_CAP = 0.88, PER_SYM_CAP = 0.48, LONG_CAP = 0.03;
-const BAND = 0.003, STAGE = 0.40, COOLDOWN_MS = 6 * 60_000;
+// Aggressive-but-measured raise (30 Dec): ~84% -> ~160% gross target,
+// hard cap 168%. The live book already holds ~87% gross, i.e. about
+// 52% of the new target; the raise ramps in 50 tranches four minutes
+// apart (50 x 3 legs = 150 staged orders) so the extra size is built
+// organically over ~3.3 hours instead of in one clip.
+const GROSS_CAP = 1.68, PER_SYM_CAP = 0.92, LONG_CAP = 0.03;
+const BAND = 0.003, RAMP_BAND = 0.0012, STAGE = 0.40;
+const COOLDOWN_MS = 6 * 60_000, RAMP_COOLDOWN_MS = 3 * 60_000;
+const RAMP_TRANCHES = 50, RAMP_STEP_MS = 4 * 60_000, RAMP_FROM = 0.52;
+
+export function rampScale(rampStart, now) {
+  if (!rampStart) return 1;
+  const step = Math.min(RAMP_TRANCHES, Math.floor(Math.max(0, now - rampStart) / RAMP_STEP_MS) + 1);
+  return Math.min(1, RAMP_FROM + (1 - RAMP_FROM) * step / RAMP_TRANCHES);
+}
 const BTC_INVALID = 49_500, BTC_REARM = 48_800;
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -84,7 +97,7 @@ async function api(path, opts = {}) {
   return json;
 }
 
-let state = { seq: 0, peak: 0, cooldownUntil: 0, lastOrderAt: {}, fills: 0, invalidated: false };
+let state = { seq: 0, peak: 0, cooldownUntil: 0, lastOrderAt: {}, fills: 0, invalidated: false, rampStart: 0 };
 async function loadState() {
   try { state = { ...state, ...JSON.parse(await readFile(STATE_PATH, 'utf8')) }; } catch { /* fresh */ }
 }
@@ -192,13 +205,13 @@ async function cycle() {
   if (!state.invalidated && last2.length === 2 && last2.every(c => c > BTC_INVALID)) state.invalidated = true;
   if (state.invalidated && btc.px < BTC_REARM) state.invalidated = false;
 
-  let sizeScale = 1;
-  if (dd > 0.07 && now >= state.cooldownUntil) {
+  let sizeScale = rampScale(state.rampStart, now);
+  if (dd > 0.045 && now >= state.cooldownUntil) {
     state.cooldownUntil = now + 24 * 3600_000;
     state.peak = equity; // reset after cooldown so we don't stay flat forever
   }
   if (now < state.cooldownUntil) sizeScale = 0;
-  else if (dd > 0.04) sizeScale = 0.5;
+  else if (dd > 0.025) sizeScale *= 0.5;
 
   const targets = {};
   let gross = 0;
@@ -216,7 +229,7 @@ async function cycle() {
   const curGross = SYMBOLS.reduce((a, s) => a + Math.abs((positions[s.sym] || 0) * market[s.sym].px), 0) / equity;
   console.log(
     `[${new Date(now).toISOString()}] equity=${equity.toFixed(2)} dd=${(dd * 100).toFixed(2)}% ` +
-    `gross=${(curGross * 100).toFixed(2)}% fills=${state.fills} seq=${state.seq} phase=${phase}` +
+    `gross=${(curGross * 100).toFixed(2)}% scale=${sizeScale.toFixed(2)} fills=${state.fills} seq=${state.seq} phase=${phase}` +
     (state.invalidated ? ' INVALIDATED' : '') + (sizeScale === 0 ? ' COOLDOWN' : ''));
   for (const s of SYMBOLS) {
     const cur = equity > 0 ? (positions[s.sym] || 0) * market[s.sym].px / equity : 0;
@@ -231,10 +244,11 @@ async function cycle() {
     const tgtQty = targets[s.sym].w * equity / px;
     let deltaQty = (tgtQty - curQty) * STAGE;
     const deltaUsd = Math.abs(deltaQty * px);
-    if (deltaUsd < BAND * equity && phase !== 'flatten') continue;
+    const ramping = sizeScale > 0 && sizeScale < 1;
+    if (deltaUsd < (ramping ? RAMP_BAND : BAND) * equity && phase !== 'flatten') continue;
     if (phase === 'no-increase' && Math.abs(tgtQty) > Math.abs(curQty)) continue;
-    if (now - (state.lastOrderAt[s.sym] || 0) < COOLDOWN_MS && phase !== 'flatten') continue;
-    // Cap single order at 20% equity (staged entry to ~80% gross).
+    if (now - (state.lastOrderAt[s.sym] || 0) < (ramping ? RAMP_COOLDOWN_MS : COOLDOWN_MS) && phase !== 'flatten') continue;
+    // Cap single order at 20% equity (venue refuses opens above 25%).
     const maxQty = 0.20 * equity / px;
     deltaQty = clamp(deltaQty, -maxQty, maxQty);
     const qty = Math.floor(Math.abs(deltaQty) / s.inc) * s.inc;
