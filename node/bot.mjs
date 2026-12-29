@@ -76,7 +76,7 @@ async function hlPost(body) {
 async function api(path, opts = {}) {
   const r = await fetch(API + path, {
     ...opts,
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}`, ...(opts.headers || {}) },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}`, 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', ...(opts.headers || {}) },
   });
   const text = await r.text();
   let json = null; try { json = JSON.parse(text); } catch { /* keep text */ }
@@ -99,7 +99,7 @@ async function resumeSeq() {
   // Resume seq from order tape so client_order_id never collides after restart.
   try {
     const data = await api('/v1/orders?limit=200');
-    const orders = Array.isArray(data) ? data : (data.orders || data.data || []);
+    const orders = Array.isArray(data) ? data : (data.items || data.orders || data.data || []);
     for (const o of orders) {
       const id = String(o.client_order_id || '');
       const m = id.match(new RegExp(`^mf1\\.${COMMIT8}\\.(\\d+)$`));
@@ -117,7 +117,7 @@ function extractEquity(data) {
   return pickNum(root, ['equity', 'total_equity', 'balance', 'cash', 'net_liquidation_value', 'account_value']) || 100_000;
 }
 function extractPositions(data) {
-  const arr = Array.isArray(data) ? data : (data?.positions || data?.data?.positions || data?.data || []);
+  const arr = Array.isArray(data) ? data : (data?.items || data?.positions || data?.data?.positions || data?.data || []);
   const map = {};
   if (Array.isArray(arr)) for (const p of arr) {
     const sym = p.symbol || p.instrument || p.ticker;
@@ -156,11 +156,11 @@ async function placeOrder(sym, side, qty) {
   const res = await api('/v1/orders', {
     method: 'POST',
     body: JSON.stringify({
-      symbol: sym, asset_class: 'crypto', side, type: 'market',
-      qty, quantity: qty, client_order_id: clientOrderId,
+      client_order_id: clientOrderId, symbol: sym, asset_class: 'crypto', side, type: 'market',
+      qty: String(qty), time_in_force: 'gtc',
     }),
   });
-  state.fills += 1;
+  if (Number(res?.order?.filled_qty) > 0) state.fills += 1;
   await saveState();
   console.log(`order ${clientOrderId} ${side} ${qty} ${sym}`, JSON.stringify(res).slice(0, 160));
   return res;
