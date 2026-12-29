@@ -1,8 +1,8 @@
 # Strategy — merapi-perp-short
 
 Bounty: [predicted-perps-week-01](https://make.fun/bounty/predicted-perps-week-01)
-Window: 2026-12-26T23:48Z → 2027-01-02T23:48Z. Direction: **short bias**, small
-gross, survive first — never go negative if we can help it, chase top 10 by
+Window: 2026-12-26T23:48Z → 2027-01-02T23:48Z. Direction: **short bias**, ~80%
+gross staged, survive first — never go negative if we can help it, chase top 10 by
 not blowing up while others over-lever.
 
 ## Universe
@@ -24,17 +24,17 @@ Score ∈ [-1, 1]; negative = downtrend.
 
 ## Sizing (short by default)
 
-Base weights: BTC −6.5%, ETH −3.5%, SOL −2.0% of equity (gross ≈ 12%),
+Base weights: BTC −42%, ETH −26%, SOL −16% of equity (gross ≈ 84% target, ~80% live),
 scaled by signal and volatility. A downtrend deepens the short; an uptrend
 shrinks it. Long only when score > 0.55 (very strong trend), capped at +3%
-per symbol. Hard caps: gross 24%, per-symbol 10%, single order 10% of equity.
+per symbol. Hard caps: gross 88%, per-symbol 48%, single order 20% of equity, staged entry.
 
 Extreme funding against a position shrinks that side toward zero (e.g. deeply
 negative funding makes shorts pay, so the short is cut).
 
 ## Invalidation
 
-If BTC prints **two consecutive 1h closes above $50,500**, the short thesis
+If BTC prints **two consecutive 1h closes above $49,500**, the short thesis
 is dead: flatten shorts and do not short again until BTC falls back below
 $49,500 (hysteresis, no flip-flopping at the level).
 
@@ -62,7 +62,7 @@ ETH 0.0001, SOL 0.01.
 ## Risks
 
 - A violent short squeeze / gap up through invalidation before the 1h closes
-  confirm — mitigated by small gross (≈12%) and the 24% hard cap.
+  confirm — mitigated by staged entry, the 88% hard cap and the tighter $49,500 invalidation.
 - Funding flips against shorts in a panic bid — mitigated by the funding cut.
 - API shape drift on predicted.gg — parsing is defensive (multiple field
   names/endpoints), and a failed cycle logs and retries next poll.

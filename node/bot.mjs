@@ -14,13 +14,13 @@ const ONCE = process.env.ONCE === '1';
 const RACE_END = Date.parse(process.env.RACE_END || '2027-01-02T23:48:00Z');
 
 const SYMBOLS = [
-  { sym: 'BTC-PERP.HYPERLIQUID', hl: 'BTC', base: -0.065, inc: 0.00001 },
-  { sym: 'ETH-PERP.HYPERLIQUID', hl: 'ETH', base: -0.035, inc: 0.0001 },
-  { sym: 'SOL-PERP.HYPERLIQUID', hl: 'SOL', base: -0.020, inc: 0.01 },
+  { sym: 'BTC-PERP.HYPERLIQUID', hl: 'BTC', base: -0.42, inc: 0.00001 },
+  { sym: 'ETH-PERP.HYPERLIQUID', hl: 'ETH', base: -0.26, inc: 0.0001 },
+  { sym: 'SOL-PERP.HYPERLIQUID', hl: 'SOL', base: -0.16, inc: 0.01 },
 ];
-const GROSS_CAP = 0.24, PER_SYM_CAP = 0.10, LONG_CAP = 0.03;
-const BAND = 0.008, STAGE = 0.60, COOLDOWN_MS = 10 * 60_000;
-const BTC_INVALID = 50_500, BTC_REARM = 49_500;
+const GROSS_CAP = 0.88, PER_SYM_CAP = 0.48, LONG_CAP = 0.03;
+const BAND = 0.003, STAGE = 0.40, COOLDOWN_MS = 6 * 60_000;
+const BTC_INVALID = 49_500, BTC_REARM = 48_800;
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -193,12 +193,12 @@ async function cycle() {
   if (state.invalidated && btc.px < BTC_REARM) state.invalidated = false;
 
   let sizeScale = 1;
-  if (dd > 0.035 && now >= state.cooldownUntil) {
+  if (dd > 0.07 && now >= state.cooldownUntil) {
     state.cooldownUntil = now + 24 * 3600_000;
     state.peak = equity; // reset after cooldown so we don't stay flat forever
   }
   if (now < state.cooldownUntil) sizeScale = 0;
-  else if (dd > 0.02) sizeScale = 0.5;
+  else if (dd > 0.04) sizeScale = 0.5;
 
   const targets = {};
   let gross = 0;
@@ -234,8 +234,8 @@ async function cycle() {
     if (deltaUsd < BAND * equity && phase !== 'flatten') continue;
     if (phase === 'no-increase' && Math.abs(tgtQty) > Math.abs(curQty)) continue;
     if (now - (state.lastOrderAt[s.sym] || 0) < COOLDOWN_MS && phase !== 'flatten') continue;
-    // Cap single order at 10% equity.
-    const maxQty = 0.10 * equity / px;
+    // Cap single order at 20% equity (staged entry to ~80% gross).
+    const maxQty = 0.20 * equity / px;
     deltaQty = clamp(deltaQty, -maxQty, maxQty);
     const qty = Math.floor(Math.abs(deltaQty) / s.inc) * s.inc;
     if (qty < s.inc) continue;
